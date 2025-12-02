@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    <style>
+        h1, h3, p, form, .title_content {
+            text-align: center;
+        }
+        h1, h3 {
+            margin: 0 auto;
+        }
+        img {
+            width: 25rem;
+            display: block;
+            margin: 0 auto;
+        }
+        .red {
+            color: rgb(55, 0, 255);
+        }
+        .title_content {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .flash-messages {
+            margin: 10px auto;
+            text-align: center;
+        }
+        .flash-messages .alert {
+            width: 50%;
+            margin: 0 auto;
+        }
+        footer {
+            margin-top: 6rem;
+            box-shadow: 1px 0 2px rgb(8, 1, 1), 1px 0 5px rgb(26, 2, 2);
+            padding: 10px;
+            text-align: center;
+        }
+    </style>
+    <title>Neighbor Optimization</title>
+</head>
+<body>
+
+    <div class="fs-2 img-container">
+       <img src="{{ url_for('static', filename='logo.png') }}" alt="Company Logo"> 
+    </div>
+
+    <div class="title_content">
+        <span class="fs-1 red">ML-Based Neighbor Optimization Tuning</span>
+    </div>
+
+    <h3>AI Tool</h3>
+
+    <!-- Flash messages for feedback -->
+    <div class="flash-messages">
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+    </div>
+
+    <!-- Neighbor OptimizationForm -->
+    <form method="POST" action="/analyze" enctype="multipart/form-data">
+        <p class="fs-2">ML-Based Neighbor Optimization:</p>
+        <input type="file" class="btn btn-outline-primary" name="upload_file" required>
+        <br><br>
+        <button class="btn btn-primary" type="submit">Submit Neighbor Optimization</button>
+    </form>
+
+    <br><br>
+
+    
+
+    <footer class="bg-light text-center text-lg-start">
+        <div class="text-center p-3">
+            Prepared By: Eng. Murad Hassis
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+
+</body>
+</html>

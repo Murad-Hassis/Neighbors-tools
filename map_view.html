@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Neighbor Map Viewer (Offline)</title>
+
+  <!-- Local Leaflet -->
+  <link rel="stylesheet" href="/static/leaflet/leaflet.css"/>
+
+  <style>
+    :root{
+      --bg:#f6f7fb; --panel:#ffffff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+      --green:#16a34a; --red:#dc2626; --blue:#3b82f6; --accent:#2563eb;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial}
+    .wrap{display:grid;grid-template-columns:340px 1fr;gap:12px;height:100vh;padding:12px}
+    .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;min-height:0}
+    .panel h3{margin:0 0 8px;font-size:16px}
+    .section{border-top:1px dashed var(--line);padding-top:10px;margin-top:10px}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    label.small{font-size:12px;color:var(--muted)}
+    .select, .number, .text, .btn, .checkbox{font:inherit}
+    .select,.number,.text{border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff}
+    .number{width:100px}
+    .text{width:148px}
+    .btn{border:1px solid var(--line);border-radius:8px;background:#fff;padding:6px 10px;cursor:pointer}
+    .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+    .btn.ghost{background:#fff}
+    .btn.success{background:var(--green);color:#fff;border-color:var(--green)}
+    .btn.danger{background:#dc2626;color:#fff;border-color:#dc2626}
+    .btn:disabled{opacity:.6;cursor:not-allowed}
+    .pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:4px 8px;color:var(--muted);font-size:12px}
+    #map{height:100%;border:1px solid var(--line);border-radius:10px}
+    .legend{font-size:12px;color:var(--muted);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .swatch{width:12px;height:12px;border-radius:3px;display:inline-block;margin-right:5px}
+    .swatch.green{background:rgba(22,163,74,.9)}
+    .swatch.red{background:rgba(220,38,38,.9)}
+    .swatch.blue{background:rgba(59,130,246,.9)}
+    .info{font-size:13px;background:#fafafa;border:1px solid var(--line);border-radius:8px;padding:8px}
+    .counter{font-size:12px;color:var(--muted)}
+    .az-fan{stroke:var(--blue);stroke-width:1;fill:rgba(59,130,246,0.2)}
+    .az-fan-active-rem{stroke:var(--red);stroke-width:2;fill:rgba(220,38,38,0.2)}
+    .az-fan-active-add{stroke:var(--green);stroke-width:2;fill:rgba(9,137,56,0.2)}
+    .kbd{font-family:ui-monospace, SFMono-Regular, Menlo, monospace;background:#eef2ff;border:1px solid #c7d2fe;border-radius:6px;padding:2px 6px;font-size:12px}
+    .leaflet-interactive{cursor:pointer}
+    .warn{color:#b91c1c;font-size:12px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- LEFT: Controls -->
+    <div class="panel">
+      <h3>Neighbor Map Viewer</h3>
+
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <label class="small">Dataset</label><br/>
+          <select id="dataset" class="select">
+            <option value="removals">Capacity Removals</option>
+            <option value="adds">Proposed Adds (Same Carrier)</option>
+          </select>
+        </div>
+        <div class="counter" id="counter">0 / 0</div>
+      </div>
+
+      <div class="section">
+        <div class="row">
+          <button id="prevBtn" class="btn">◀ Prev</button>
+          <button id="nextBtn" class="btn primary">Next ▶</button>
+          <button id="playBtn" class="btn success">Play ▷</button>
+          <button id="stopBtn" class="btn danger">Stop ⏹</button>
+        </div>
+        <div class="row" style="margin-top:4px">
+          <span class="pill">Shortcuts: <span class="kbd">←</span> / <span class="kbd">→</span> · <span class="kbd">Space</span> Play/Pause</span>
+        </div>
+        <!-- Jump to index -->
+        <div class="row" style="margin-top:6px">
+          <label class="small">Jump to #</label>
+          <input id="jumpIndex" type="number" class="number" min="1" value="1"/>
+          <button id="jumpBtnIndex" class="btn">Go</button>
+        </div>
+      </div>
+
+      <!-- Jump to relation -->
+      <div class="section">
+        <strong>Jump to relation</strong>
+        <div class="row" style="margin-top:6px">
+          <input id="jump_src" class="text" placeholder="Source cell (e.g., QLQ301B1)"/>
+          <input id="jump_dst" class="text" placeholder="Destination cell (optional)"/>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label><input id="jump_both" type="checkbox" class="checkbox"/> Search both datasets</label>
+          <button id="jumpBtnPair" class="btn">Go</button>
+        </div>
+        <div id="jump_msg" class="warn" style="display:none;margin-top:6px"></div>
+      </div>
+
+      <div class="section">
+        <div class="row">
+          <label><input id="toggleFans" type="checkbox" class="checkbox" checked/> Show sectors</label>
+        </div>
+        <div class="row">
+          <div>
+            <label class="small">Beamwidth (°)</label><br/>
+            <input id="beam" type="number" class="number" min="20" max="120" step="5" value="65"/>
+          </div>
+          <div>
+            <label class="small">Radius (m)</label><br/>
+            <input id="radius" type="number" class="number" min="50" max="1000" step="50" value="250"/>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="legend">
+          <span><span class="swatch green"></span>add link & sectors</span>
+          <span><span class="swatch red"></span>removal link & sectors</span>
+          <span><span class="swatch blue"></span>context sectors</span>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="section" id="removalFilters">
+        <strong>Filter — Removals</strong>
+        <div class="row" style="margin-top:6px">
+          <label class="small">Attempts (obs) ≥</label>
+          <input id="rem_min_attempts" type="number" class="number" placeholder="e.g., 2"/>
+          <button id="applyRemFilter" class="btn">Apply</button>
+          <button id="clearRemFilter" class="btn ghost">Clear</button>
+        </div>
+        <!-- Source prefix -->
+        <div class="row" style="margin-top:6px">
+          <label class="small">Source prefix</label>
+          <input id="rem_src_prefix" type="text" class="text" placeholder="e.g., RAM or RAM,RV"/>
+        </div>
+        <!-- NEW: Exclude same-site -->
+        <div class="row" style="margin-top:6px">
+          <label><input id="rem_exclude_same_site" type="checkbox" class="checkbox"/> Exclude same-site relations</label>
+        </div>
+        <!-- bulk actions -->
+        <div class="row" style="margin-top:6px">
+          <button id="excludeAllRemFiltered" class="btn">Exclude ALL filtered</button>
+          <button id="clearAllRemExclusions" class="btn ghost">Clear ALL exclusions</button>
+        </div>
+      </div>
+
+      <div class="section" id="addFilters" style="display:none">
+        <strong>Filter — Adds</strong>
+        <div class="row" style="margin-top:6px">
+          <label class="small">Pred ≥</label>
+          <input id="add_min_pred"  type="number" step="0.1" class="number" placeholder="e.g., 5"/>
+          <label class="small">Score ≥</label>
+          <input id="add_min_score" type="number" step="0.01" class="number" placeholder="e.g., 0.50"/>
+          <label class="small">Dist ≤ (km)</label>
+          <input id="add_max_dist"  type="number" step="0.1" class="number" placeholder="e.g., 3.0"/>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label><input id="add_req_mp" type="checkbox" class="checkbox"/> Require mutual pointing</label>
+        </div>
+        <!-- Source prefix -->
+        <div class="row" style="margin-top:6px">
+          <label class="small">Source prefix</label>
+          <input id="add_src_prefix" type="text" class="text" placeholder="e.g., RAM or RAM,RV"/>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <button id="applyAddFilter" class="btn">Apply</button>
+          <button id="clearAddFilter" class="btn ghost">Clear</button>
+        </div>
+        <!-- bulk actions -->
+        <div class="row" style="margin-top:6px">
+          <button id="selectAllAddsFiltered" class="btn">Select ALL filtered adds</button>
+          <button id="clearAllAddsSelection" class="btn ghost">Clear ALL add selections</button>
+        </div>
+      </div>
+
+      <!-- Selection & Export -->
+      <div class="section">
+        <strong>Selection</strong>
+        <div class="row" style="margin-top:6px">
+          <label>
+            <input id="relationCheckbox" type="checkbox" class="checkbox"/>
+            <span id="relationCheckboxLabel">…</span>
+          </label>
+        </div>
+        <div class="small" id="selectionHint" style="color:var(--muted);margin-top:4px"></div>
+
+        <div class="row" style="margin-top:12px; justify-content:space-between">
+          <button id="exportAddsBtn" class="btn" style="display:none">Export CHECKED Adds (CSV)</button>
+          <button id="exportRemovalsBtn" class="btn" style="display:none">Export Removals AFTER Exclusions (CSV)</button>
+          <a href="{{ url_for('visualize_page') }}" class="btn ghost">Upload files…</a>
+        </div>
+      </div>
+
+      <div class="section">
+        <div id="info" class="info">No data</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Map -->
+    <div class="panel" style="padding:8px">
+      <div id="map"></div>
+    </div>
+  </div>
+
+  <script src="/static/leaflet/leaflet.js"></script>
+  <script>
+    // Data from Flask
+    const RAW_REMOVALS = {{ cap_relations_json|safe }} || [];
+    const RAW_ADDS     = {{ adds_relations_json|safe }} || [];
+
+    const REMOVALS = RAW_REMOVALS.map((r,i)=>({...r,__idx:i,__exclude:false}));
+    const ADDS     = RAW_ADDS.map((r,i)=>({...r,__idx:i,__selected:false}));
+
+    let filteredRemovals = [...REMOVALS];
+    let filteredAdds     = [...ADDS];
+
+    // Map (offline)
+    const map = L.map('map', {zoomControl:true, attributionControl:false});
+    L.tileLayer('/static/tiles/{z}/{x}/{y}.png', {
+      minZoom:10, maxZoom:18, errorTileUrl:''
+    }).addTo(map);
+
+    const cellsLayer  = L.layerGroup().addTo(map);
+    const fansLayer   = L.layerGroup().addTo(map);
+    const activeLayer = L.layerGroup().addTo(map);
+
+    // Destination helper
+    L.GeometryUtil = L.GeometryUtil || {};
+    L.GeometryUtil.destination = function(latlng, heading, distance){
+      const R=6378137, rad=Math.PI/180;
+      const lat1=latlng.lat*rad, lon1=latlng.lng*rad, br=heading*rad, dr=distance/R;
+      const lat2=Math.asin(Math.sin(lat1)*Math.cos(dr)+Math.cos(lat1)*Math.sin(dr)*Math.cos(br));
+      const lon2=lon1+Math.atan2(Math.sin(br)*Math.sin(dr)*Math.cos(lat1), Math.cos(dr)-Math.sin(lat1)*Math.sin(lat2));
+      return L.latLng(lat2/rad,lon2/rad);
+    };
+
+    // Build cell dictionary
+    const CELL = {};
+    function takeCell(id,lat,lon,az){
+      if(!CELL[id] && isFinite(lat) && isFinite(lon) && isFinite(az)){
+        CELL[id]={lat:+lat,lon:+lon,az:+az};
+      }
+    }
+    [...REMOVALS,...ADDS].forEach(r=>{
+      if(!r) return;
+      takeCell(r.src_cell,r.src_lat,r.src_lon,r.src_az);
+      takeCell(r.dst_cell,r.dst_lat,r.dst_lon,r.dst_az);
+    });
+
+    // Context markers
+    for(const id in CELL){
+      const c=CELL[id];
+      L.circleMarker([c.lat,c.lon],{radius:5,color:'#4f86ff',weight:1,fillOpacity:.9})
+        .bindTooltip(id,{sticky:true,direction:'top',opacity:.95})
+        .addTo(cellsLayer);
+    }
+
+    // Sector fan helper
+    function sectorFan(lat,lon,az,beam,radius,className,label){
+      const pts=[], start=az-beam/2, end=az+beam/2;
+      pts.push([lat,lon]);
+      for(let a=start;a<=end;a+=5){
+        const p=L.GeometryUtil.destination(L.latLng(lat,lon),a,radius);
+        pts.push([p.lat,p.lng]);
+      }
+      pts.push([lat,lon]);
+      const poly=L.polygon(pts,{className:className||'az-fan'});
+      if(label) poly.bindTooltip(label,{sticky:true,direction:'auto',opacity:.9});
+      return poly;
+    }
+
+    function drawContextFans(){
+      fansLayer.clearLayers();
+      if(!document.getElementById('toggleFans').checked) return;
+      const beam=+document.getElementById('beam').value||65;
+      const radius=+document.getElementById('radius').value||250;
+      for(const id in CELL){
+        const c=CELL[id];
+        sectorFan(c.lat,c.lon,c.az,beam,radius,'az-fan',`${id} (AZ ${Math.round(c.az)}°)`).addTo(fansLayer);
+      }
+    }
+    drawContextFans();
+
+    // Fit bounds initially
+    const allPts=[];
+    [...REMOVALS,...ADDS].forEach(r=>{
+      if(r && isFinite(r.src_lat)&&isFinite(r.src_lon)&&isFinite(r.dst_lat)&&isFinite(r.dst_lon)){
+        allPts.push([r.src_lat,r.src_lon],[r.dst_lat,r.dst_lon]);
+      }
+    });
+    if(allPts.length) map.fitBounds(allPts,{padding:[30,30]});
+
+    // ==== SAME-SITE helper ====
+    function isSameSite(r){
+      const s=(r?.src_cell??'').toString().trim().toUpperCase();
+      const d=(r?.dst_cell??'').toString().trim().toUpperCase();
+      if(s.length<6||d.length<6) return false;
+      return s.slice(0,6)===d.slice(0,6);
+    }
+    function sameSiteExclusionEnabled(){
+      return !!document.getElementById('rem_exclude_same_site')?.checked;
+    }
+
+    // State
+    const CAP_LIMIT = 31;
+    const FALLBACK_CURRENT_NEI = 0;
+
+    const currentNeighborsBySrc = {};
+    REMOVALS.forEach(r => {
+      if (r && r.src_cell != null) {
+        const v = Number(r.current_neighbors);
+        if (Number.isFinite(v)) {
+          currentNeighborsBySrc[r.src_cell] = Math.max(currentNeighborsBySrc[r.src_cell] || 0, v);
+        }
+      }
+    });
+
+    function countSelectedAddsBySrc() {
+      const map = {};
+      ADDS.forEach(r => { if (r.__selected) map[r.src_cell] = (map[r.src_cell] || 0) + 1; });
+      return map;
+    }
+
+    // UPDATED: Only count removals that are (a) not manually excluded and (b) not same-site if the checkbox is ON
+    function countAvailableRemovalsBySrc() {
+      const map = {};
+      const excludeSame = sameSiteExclusionEnabled();
+      REMOVALS.forEach(r => {
+        if (!r.__exclude && (!excludeSame || !isSameSite(r))) {
+          map[r.src_cell] = (map[r.src_cell] || 0) + 1;
+        }
+      });
+      return map;
+    }
+
+    // UPDATED: still_need_removals respects same-site exclusion state
+    function computeNeededRemovalsBySrc() {
+      const selectedAdds = countSelectedAddsBySrc();
+      const availRem     = countAvailableRemovalsBySrc(); // respects same-site checkbox
+      const needed = {};
+      const srcSet = new Set([
+        ...Object.keys(currentNeighborsBySrc),
+        ...Object.keys(selectedAdds),
+        ...Object.keys(availRem)
+      ]);
+      srcSet.forEach(src => {
+        const cur   = currentNeighborsBySrc[src] ?? FALLBACK_CURRENT_NEI;
+        const adds  = selectedAdds[src] || 0;
+        const over  = cur + adds - CAP_LIMIT;
+        const have  = availRem[src] || 0;
+        needed[src] = Math.max(0, over - have);
+      });
+      return needed;
+    }
+
+    let dataset='removals';
+    let idx=0, timer=null;
+
+    function currentList(){ return dataset==='adds' ? filteredAdds : filteredRemovals; }
+    function refreshCounter(){
+      const list=currentList();
+      document.getElementById('counter').textContent = `${list.length ? (idx+1) : 0} / ${list.length}`;
+    }
+    function refreshInfo(){
+      const list=currentList();
+      const r=list[idx];
+      if(!r){ document.getElementById('info').textContent='No data'; return; }
+      const mp=r.mutual_pointing ? 'Yes':'No';
+      let extra='';
+      if(dataset==='adds'){
+        extra = `<div><b>Pred attempts:</b> ${(Number(r.predicted_attempts_speech) || 0).toFixed(2)}`
+              + (isFinite(r.combo_score)?` &nbsp; | &nbsp; <b>Score:</b> ${Number(r.combo_score).toFixed(3)}`:'')
+              + `</div>`;
+      }else{
+        extra = `<div><b>Attempts (obs):</b> ${r.attempts_speech ?? ''} &nbsp; | &nbsp; <b>Pred:</b> ${(Number(r.predicted_attempts_speech)||0).toFixed(2)}</div>
+                 <div><b>Current neighbors:</b> ${r.current_neighbors ?? ''} &nbsp; | &nbsp; <b>Pred adds:</b> ${r.predicted_adds ?? ''} &nbsp; | &nbsp; <b>Overflow:</b> ${r.overflow_needed ?? ''}</div>`;
+      }
+      document.getElementById('info').innerHTML =
+        `<div><b>Relation:</b> ${r.src_cell} → ${r.dst_cell}</div>
+         <div><b>Distance:</b> ${(Number(r.distance_km) || 0).toFixed(3)} km &nbsp; | &nbsp; <b>Mutual pointing:</b> ${mp}</div>
+         ${extra}
+         <div style="color:var(--muted)">${r.note||''}</div>`;
+    }
+    function refreshSelectionUI(){
+      const list=currentList();
+      const r=list[idx];
+      const cb=document.getElementById('relationCheckbox');
+      const label=document.getElementById('relationCheckboxLabel');
+      const hint=document.getElementById('selectionHint');
+
+      if(dataset==='adds'){
+        label.textContent='Select this relation to ADD';
+        cb.checked= !!ADDS[r.__idx].__selected;
+        hint.textContent='Checked adds will be included in "Export CHECKED Adds (CSV)".';
+        document.getElementById('exportAddsBtn').style.display='inline-block';
+        document.getElementById('exportRemovalsBtn').style.display='none';
+      }else{
+        label.textContent='Exclude this relation from REMOVALS';
+        cb.checked= !!REMOVALS[r.__idx].__exclude;
+        hint.textContent='Checked relations will be removed from the final removals export.';
+        document.getElementById('exportAddsBtn').style.display='none';
+        document.getElementById('exportRemovalsBtn').style.display='inline-block';
+      }
+    }
+    function drawActive(){
+      const list=currentList();
+      activeLayer.clearLayers();
+      if(!list.length){ refreshCounter(); refreshInfo(); refreshSelectionUI(); return; }
+
+      const r=list[idx];
+      const color=(dataset==='adds')?   '#16a34a':'#dc2626';
+
+      const line=L.polyline([[r.src_lat,r.src_lon],[r.dst_lat,r.dst_lon]],{color,weight:4})
+        .bindTooltip(`${r.src_cell} → ${r.dst_cell}`,{sticky:true,direction:'center',opacity:.9})
+        .addTo(activeLayer);
+
+      L.circleMarker([r.src_lat,r.src_lon],{radius:6,color,weight:2,fillOpacity:.9})
+        .bindTooltip(r.src_cell,{sticky:true,direction:'top',opacity:.95})
+        .addTo(activeLayer);
+      L.circleMarker([r.dst_lat,r.dst_lon],{radius:6,color,weight:2,fillOpacity:.9})
+        .bindTooltip(r.dst_cell,{sticky:true,direction:'top',opacity:.95})
+        .addTo(activeLayer);
+
+      if(document.getElementById('toggleFans').checked){
+        const beam=+document.getElementById('beam').value||65;
+        const radius=+document.getElementById('radius').value||250;
+        sectorFan(r.src_lat,r.src_lon,r.src_az,beam,radius,
+                  dataset==='adds'?'az-fan-active-add':'az-fan-active-rem',
+                  `${r.src_cell} (AZ ${Math.round(r.src_az)}°)`).addTo(activeLayer);
+        sectorFan(r.dst_lat,r.dst_lon,r.dst_az,beam,radius,
+                  dataset==='adds'?'az-fan-active-add':'az-fan-active-rem',
+                  `${r.dst_cell} (AZ ${Math.round(r.dst_az)}°)`).addTo(activeLayer);
+      }
+
+      map.fitBounds(line.getBounds(),{padding:[24,24]});
+      refreshCounter(); refreshInfo(); refreshSelectionUI();
+    }
+
+    // Checkbox change handler
+    document.getElementById('relationCheckbox').addEventListener('change', (e)=>{
+      const list=currentList();
+      const r=list[idx];
+      if(!r) return;
+      if(dataset==='adds'){ ADDS[r.__idx].__selected = e.target.checked; }
+      else{ REMOVALS[r.__idx].__exclude = e.target.checked; }
+    });
+
+    // Dataset switching + filter panels
+    function setDataset(name){
+      dataset=name;
+      document.getElementById('removalFilters').style.display = (dataset==='removals')?'block':'none';
+      document.getElementById('addFilters').style.display      = (dataset==='adds')?'block':'none';
+      idx=0; drawActive();
+      hideJumpMsg();
+    }
+    document.getElementById('dataset').addEventListener('change', e=> setDataset(e.target.value));
+
+    // Navigation + playback
+    document.getElementById('prevBtn').onclick = ()=>{ const list=currentList(); if(idx>0){idx--; drawActive();} };
+    document.getElementById('nextBtn').onclick = ()=>{ const list=currentList(); if(idx<list.length-1){idx++; drawActive();} };
+    document.getElementById('playBtn').onclick = ()=>{
+      if(timer || !currentList().length) return;
+      const raw = 4000; // ms
+      const delay = Math.max(100, raw);
+      timer=setInterval(()=>{
+        const list=currentList();
+        if(idx<list.length-1){ idx++; drawActive(); } else { clearInterval(timer); timer=null; }
+      }, delay);
+    };
+    document.getElementById('stopBtn').onclick = ()=>{ if(timer){clearInterval(timer); timer=null;} };
+
+    // Jump by index
+    document.getElementById('jumpBtnIndex').onclick = ()=>{
+      const list = currentList();
+      const raw = parseInt(document.getElementById('jumpIndex').value, 10);
+      if(!Number.isFinite(raw) || raw < 1 || raw > list.length){
+        alert(`Please enter a number between 1 and ${list.length}`);
+        return;
+      }
+      idx = raw - 1;
+      drawActive();
+    };
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (ev)=>{
+      if(ev.key==='ArrowLeft'){ document.getElementById('prevBtn').click(); }
+      if(ev.key==='ArrowRight'){ document.getElementById('nextBtn').click(); }
+      if(ev.code==='Space'){ ev.preventDefault(); if(timer){document.getElementById('stopBtn').click();} else {document.getElementById('playBtn').click();} }
+    });
+
+    // Sectors controls
+    document.getElementById('toggleFans').addEventListener('change', ()=>{ drawContextFans(); drawActive(); });
+    document.getElementById('beam').addEventListener('change', ()=>{ drawContextFans(); drawActive(); });
+    document.getElementById('radius').addEventListener('change', ()=>{ drawContextFans(); drawActive(); });
+
+    // ===== Helpers =====
+    function normStr(s){ return (s||'').trim().toLowerCase(); }
+    function srcPrefixMatch(cell, prefixesStr){
+      if(!prefixesStr) return true;
+      const pfx = prefixesStr.split(',').map(p=>p.trim().toLowerCase()).filter(Boolean);
+      if(!pfx.length) return true;
+      const src = normStr(cell||'');
+      return pfx.some(p => src.startsWith(p));
+    }
+    function hideJumpMsg(){
+      const el=document.getElementById('jump_msg');
+      el.textContent=''; el.style.display='none';
+    }
+    function showJumpMsg(msg){
+      const el=document.getElementById('jump_msg');
+      el.textContent=msg; el.style.display='block';
+    }
+
+    // ===== Filters =====
+    // Removals: Attempts (obs) ≥ K + source prefix + (NEW) exclude same-site
+    document.getElementById('applyRemFilter').onclick = ()=>{
+      const k = parseFloat(document.getElementById('rem_min_attempts').value);
+      const pfx = document.getElementById('rem_src_prefix').value;
+      const exclSame = sameSiteExclusionEnabled();
+
+      filteredRemovals = REMOVALS.filter(r=>{
+        const attemptsOK = isFinite(k) ? (Number(r.attempts_speech) >= k) : true;
+        const prefixOK   = srcPrefixMatch(r.src_cell, pfx);
+        const siteOK     = exclSame ? !isSameSite(r) : true;
+        return attemptsOK && prefixOK && siteOK;
+      });
+      idx=0; drawActive();
+      hideJumpMsg();
+    };
+    document.getElementById('clearRemFilter').onclick = ()=>{
+      document.getElementById('rem_min_attempts').value='';
+      document.getElementById('rem_src_prefix').value='';
+      document.getElementById('rem_exclude_same_site').checked=false;
+      filteredRemovals=[...REMOVALS];
+      idx=0; drawActive();
+      hideJumpMsg();
+    };
+
+    // Adds: Pred ≥, Score ≥, Dist ≤, Require mutual pointing, Source prefix
+    document.getElementById('applyAddFilter').onclick = ()=>{
+      const minPred  = parseFloat(document.getElementById('add_min_pred').value);
+      const minScore = parseFloat(document.getElementById('add_min_score').value);
+      const maxDist  = parseFloat(document.getElementById('add_max_dist').value);
+      const reqMP    = document.getElementById('add_req_mp').checked;
+      const pfx      = document.getElementById('add_src_prefix').value;
+
+      filteredAdds = ADDS.filter(r=>{
+        const predOK  = isFinite(minPred)  ? ((+r.predicted_attempts_speech ?? -Infinity) >= minPred) : true;
+        const scoreOK = isFinite(minScore) ? ((+r.combo_score ?? -Infinity) >= minScore) : true;
+        const distOK  = isFinite(maxDist)  ? ((+r.distance_km ?? Infinity) <= maxDist) : true;
+        const mpOK    = reqMP ? (Number(r.mutual_pointing) === 1) : true;
+        const prefixOK= srcPrefixMatch(r.src_cell, pfx);
+        return predOK && scoreOK && distOK && mpOK && prefixOK;
+      });
+      idx=0; drawActive();
+      hideJumpMsg();
+    };
+    document.getElementById('clearAddFilter').onclick = ()=>{
+      document.getElementById('add_min_pred').value='';
+      document.getElementById('add_min_score').value='';
+      document.getElementById('add_max_dist').value='';
+      document.getElementById('add_req_mp').checked=false;
+      document.getElementById('add_src_prefix').value='';
+      filteredAdds=[...ADDS];
+      idx=0; drawActive();
+      hideJumpMsg();
+    };
+
+    // ===== Jump to relation (pair or source-only) =====
+    function findIndexByPair(list, src, dst){
+      const SRC = normStr(src), DST = normStr(dst);
+      for(let i=0;i<list.length;i++){
+        const r=list[i];
+        if(!r) continue;
+        if(normStr(r.src_cell)===SRC && normStr(r.dst_cell)===DST) return i;
+      }
+      return -1;
+    }
+    function findIndexBySource(list, src){
+      const SRC = normStr(src);
+      for(let i=0;i<list.length;i++){
+        const r=list[i];
+        if(!r) continue;
+        if(normStr(r.src_cell)===SRC) return i;
+      }
+      return -1;
+    }
+    function jumpToPair(){
+      const s = document.getElementById('jump_src').value;
+      const d = document.getElementById('jump_dst').value;
+      const searchBoth = document.getElementById('jump_both').checked;
+
+      hideJumpMsg();
+      if(!s && !d){ showJumpMsg('Enter at least a Source cell.'); return; }
+
+      if(s && d){
+        let list=currentList();
+        let i = findIndexByPair(list, s, d);
+        if(i>=0){ idx=i; drawActive(); return; }
+
+        if(searchBoth){
+          const other = (dataset==='adds') ? 'removals' : 'adds';
+          const otherList = (other==='adds') ? filteredAdds : filteredRemovals;
+          i = findIndexByPair(otherList, s, d);
+          if(i>=0){ setDataset(other); idx=i; drawActive(); return; }
+        }
+        showJumpMsg('Exact pair not found in current filters/dataset.');
+        return;
+      }
+
+      if(s && !d){
+        let list=currentList();
+        let i = findIndexBySource(list, s);
+        if(i>=0){ idx=i; drawActive(); return; }
+
+        if(searchBoth){
+          const other = (dataset==='adds') ? 'removals' : 'adds';
+          const otherList = (other==='adds') ? filteredAdds : filteredRemovals;
+          i = findIndexBySource(otherList, s);
+          if(i>=0){ setDataset(other); idx=i; drawActive(); return; }
+        }
+        showJumpMsg('No relation with that Source cell in current filters/dataset.');
+        return;
+      }
+    }
+    document.getElementById('jumpBtnPair').addEventListener('click', jumpToPair);
+    document.getElementById('jump_src').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); jumpToPair(); }});
+    document.getElementById('jump_dst').addEventListener('keydown', e=>{ if(e.key==='Enter'){ e.preventDefault(); jumpToPair(); }});
+
+    // ===== Bulk actions =====
+    document.getElementById('selectAllAddsFiltered').onclick = ()=>{
+      filteredAdds.forEach(r => { ADDS[r.__idx].__selected = true; });
+      drawActive();
+    };
+    document.getElementById('clearAllAddsSelection').onclick = ()=>{
+      ADDS.forEach(r => { r.__selected = false; });
+      drawActive();
+    };
+
+    document.getElementById('excludeAllRemFiltered').onclick = ()=>{
+      filteredRemovals.forEach(r => { REMOVALS[r.__idx].__exclude = true; });
+      drawActive();
+    };
+    document.getElementById('clearAllRemExclusions').onclick = ()=>{
+      REMOVALS.forEach(r => { r.__exclude = false; });
+      drawActive();
+    };
+
+    // ===== Exports =====
+    function objectsToCSV(objs, columns){
+      const header=columns.join(',');
+      const rows=objs.map(o=>columns.map(c=>{
+        let v=o[c]; if(v===null||v===undefined) v='';
+        const s=String(v).replace(/"/g,'""'); return `"${s}"`;
+      }).join(','));
+      return [header,...rows].join('\n');
+    }
+    function downloadCSV(filename, csvText){
+      const blob=new Blob([csvText],{type:'text/csv;charset=utf-8;'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    }
+
+    // Adds export: still_need_removals uses current same-site exclusion state
+    document.getElementById('exportAddsBtn').onclick = ()=>{
+      const selected = ADDS.filter(r=>r.__selected);
+      const neededBySrc = computeNeededRemovalsBySrc(); // respects same-site checkbox now
+      const enriched = selected.map(r => ({ ...r, still_need_removals: neededBySrc[r.src_cell] ?? '' }));
+      const cols = [
+        'src_cell','dst_cell','distance_km',
+        'predicted_attempts_speech','combo_score','mutual_pointing',
+        'still_need_removals',
+        'src_lat','src_lon','src_az','dst_lat','dst_lon','dst_az','note'
+      ].filter(c=>enriched.some(rr=>rr.hasOwnProperty(c)));
+      const csv = objectsToCSV(enriched, cols);
+      downloadCSV('selected_adds.csv', csv);
+    };
+
+    // Removals export: candidate pool also respects same-site exclusion state
+    document.getElementById('exportRemovalsBtn').onclick = ()=>{
+      const selectedAdds = countSelectedAddsBySrc();
+      const overflowBySrc = {};
+      const srcSet = new Set([...Object.keys(currentNeighborsBySrc), ...Object.keys(selectedAdds)]);
+      srcSet.forEach(src => {
+        const cur  = currentNeighborsBySrc[src] ?? FALLBACK_CURRENT_NEI;
+        const adds = selectedAdds[src] || 0;
+        overflowBySrc[src] = Math.max(0, cur + adds - CAP_LIMIT);
+      });
+
+      // Remaining (not excluded) removals per source, respecting same-site exclusion setting
+      const bySrc = {};
+      const excludeSame = sameSiteExclusionEnabled();
+      REMOVALS.forEach(r => {
+        if (!r.__exclude && (!excludeSame || !isSameSite(r))) {
+          if (!bySrc[r.src_cell]) bySrc[r.src_cell] = [];
+          bySrc[r.src_cell].push(r);
+        }
+      });
+
+      const finalRem = [];
+      Object.keys(bySrc).forEach(src => {
+        const over = overflowBySrc[src] || 0;
+        if (over <= 0) return;
+
+        // Choose the lowest attempts relations up to "over"
+        const candidates = bySrc[src].slice().sort((a,b)=>{
+          const aa = Number(a.attempts_speech); const bb = Number(b.attempts_speech);
+          if (Number.isFinite(aa) && Number.isFinite(bb)) return aa - bb;
+          if (Number.isFinite(aa)) return -1;
+          if (Number.isFinite(bb)) return 1;
+          return 0;
+        });
+
+        const chosen = candidates.slice(0, over).map(r => ({
+          ...r,
+          note: (r.note ? (r.note + '; ') : '') + 'exported_up_to_overflow'
+        }));
+        finalRem.push(...chosen);
+      });
+
+      const cols = [
+        'src_cell','dst_cell','attempts_speech','predicted_attempts_speech',
+        'distance_km','current_neighbors','predicted_adds','overflow_needed',
+        'mutual_pointing','src_lat','src_lon','src_az','dst_lat','dst_lon','dst_az','note'
+      ].filter(c=>finalRem.some(r=>r.hasOwnProperty(c)));
+
+      const csv = objectsToCSV(finalRem, cols);
+      downloadCSV('final_removals_after_exclusions.csv', csv);
+    };
+
+    // Init
+    setDataset('removals');
+    drawActive();
+  </script>
+</body>
+</html>
